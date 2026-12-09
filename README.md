@@ -135,22 +135,43 @@ python scripts/run_pipeline.py --project YOUR_PROJECT_ID
 
 ## Results
 
-> Fill in from your own run: `SELECT * FROM credit_mart.model_summary` and `credit_mart.score_deciles`.
+Run in the BigQuery sandbox on 2026-12-09. All ERROR-level QC checks passed (the ASSERT gate did not fire).
+
+### Model performance (held-out test set)
 
 | Metric | Value |
 |---|---|
-| Test accounts | |
-| Actual default rate | |
-| Avg predicted PD | |
-| AUC | |
-| Gini | |
-| KS | |
+| Test accounts | 6,092 |
+| Actual default rate | 21.6% |
+| Avg predicted PD | 23.1% |
+| AUC | 0.765 |
+| Gini | 0.530 |
+| KS | 0.414 |
+| Log loss | 0.435 |
 
-**Findings**
+### Fairness check (step 5d)
 
-- *Which features carry the most weight, and does that make business sense?*
-- *What share of all defaults is in the riskiest 20% of accounts?* (`cum_share_of_defaults`, decile 2)
-- *Fairness check (5d): which group's predicted PD differs most from its actual rate?*
+The model never saw these attributes. *Over-prediction* = avg predicted PD − actual default rate.
+
+| Attribute | Group | Accounts | Actual default rate | Avg predicted PD | Over-prediction |
+|---|---|---|---|---|---|
+| sex | male | 2,423 | 24.1% | 24.2% | +0.1 pts |
+| sex | female | 3,669 | 19.9% | 22.3% | +2.4 pts |
+| marital_status | married | 2,711 | 22.5% | 22.6% | +0.1 pts |
+| marital_status | single | 3,304 | 20.9% | 23.4% | +2.5 pts |
+| marital_status | other | 68 | 23.5% | 26.2% | +2.7 pts |
+| age_band | 21–29 | 1,997 | 24.0% | 25.3% | +1.3 pts |
+| age_band | 30–39 | 2,259 | 19.4% | 21.5% | +2.1 pts |
+| age_band | 40–49 | 1,292 | 21.4% | 22.3% | +0.8 pts |
+| age_band | 50+ | 544 | 22.2% | 23.5% | +1.2 pts |
+
+(9 accounts with `unknown` marital status are left out: too few to read anything into.)
+
+### Findings
+
+- **The model ranks risk well.** AUC 0.765 and KS 0.41, measured on 6,092 accounts the model never saw during training.
+- **It slightly overstates risk overall.** It predicts 23.1% against an actual 21.6%. Part of the gap is the split: the test set's default rate (21.6%) is a little below the training set's (about 22.3%). Overstating is the safer direction for a lender to be wrong, but the scores should be recalibrated before being used as probabilities.
+- **Leaving protected attributes out didn't make the outcomes even.** Sex and marital status were not model inputs. Even so, the model overstates risk for women (+2.4 pts) and single customers (+2.5 pts) far more than for men (+0.1) and married customers (+0.1). Some of the remaining features must be partly standing in for those attributes. This is one test set of about 6,000 accounts, so it calls for a closer look rather than a firm conclusion. The next step would be to check which features differ most between these groups.
 
 ## Design decisions
 
